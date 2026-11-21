@@ -16,7 +16,8 @@ A self-hosted personal CRM to keep track of friends, acquaintances, and contacts
 
 ## Requirements
 
-- [Node.js](https://nodejs.org) v18 or newer
+- [Node.js](https://nodejs.org) v22 LTS or newer
+- npm 9 or newer (bundled with Node 22). Older npm (6/7) fails with `npm ERR! Invalid comparator: npm:tsx@^4.20.4` — this project uses an npm dependency override to keep drizzle-kit on the maintained `tsx` loader, and overrides require npm 9+.
 
 ## Getting Started
 
