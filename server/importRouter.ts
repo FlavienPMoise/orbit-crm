@@ -10,9 +10,50 @@ import * as XLSX from "xlsx";
 import { search } from "fast-fuzzy";
 import multer from "multer";
 import { storage } from "./storage";
+import { parseVcf } from "./vcard";
+import type { ParsedCard } from "./vcard";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 export const importRouter = Router();
+
+// ── Shared post-create steps (used by both CSV and vCard import) ──────────────
+// Auto-log "Contact created" so check-in starts from today, plus the recurring
+// 6-month check-in reminder.
+function finishImportedContact(contact: { id?: number; firstName: string; lastName: string }): void {
+  storage.createInteraction({
+    contactId: contact.id!,
+    contactedAt: new Date().toISOString(),
+    note: "Contact created (imported)",
+  });
+  storage.createReminder({
+    contactId: contact.id!,
+    type: "check_in",
+    title: `${contact.firstName} ${contact.lastName}`.trim() + " - Check In",
+    dueDate: null,
+    checkInAfterDays: 180,
+    isRecurring: true,
+    isDismissed: false,
+  });
+}
+
+// ── Shared contact creation from a parsed card (CSV execute + vCard) ─────────
+function createContactFromCard(card: {
+  firstName: string; lastName: string; photo: string | null; birthday: string | null;
+  notes: string; connectionTags: string[]; industryTags: string[];
+  contactMethods: { type: string; value: string }[];
+}): ReturnType<typeof storage.createContact> {
+  return storage.createContact({
+    firstName: card.firstName,
+    lastName: card.lastName,
+    photo: card.photo,
+    birthday: card.birthday,
+    notes: card.notes,
+    connectionTags: JSON.stringify(card.connectionTags),
+    industryTags: JSON.stringify(card.industryTags),
+    contactMethods: JSON.stringify(card.contactMethods),
+    lastContactedAt: null,
+  });
+}
 
 // ── Field catalog ─────────────────────────────────────────────────────────────
 // Every field the app understands, with aliases the fuzzy matcher scores against.
@@ -261,39 +302,79 @@ importRouter.post("/execute", upload.single("file"), (req, res) => {
         const connectionTags = byField["connectionTags"] ?? [];
         const industryTags   = byField["industryTags"]   ?? [];
 
-        const contact = storage.createContact({
+        const contact = createContactFromCard({
           firstName,
           lastName,
           photo: null,
           birthday,
           notes: notesParts.join("\n") || "",
-          connectionTags: JSON.stringify(connectionTags),
-          industryTags:   JSON.stringify(industryTags),
-          contactMethods: JSON.stringify(contactMethods),
-          lastContactedAt: null,
+          connectionTags,
+          industryTags,
+          contactMethods,
         });
-
-        // Auto-log "Contact created" interaction so check-in starts from today
-        storage.createInteraction({
-          contactId: contact.id!,
-          contactedAt: new Date().toISOString(),
-          note: "Contact created (imported)",
-        });
-
-        // Auto check-in reminder
-        storage.createReminder({
-          contactId: contact.id!,
-          type: "check_in",
-          title: `${firstName} ${lastName}`.trim() + " - Check In",
-          dueDate: null,
-          checkInAfterDays: 180,
-          isRecurring: true,
-          isDismissed: false,
-        });
+        finishImportedContact(contact);
 
         created++;
       } catch (rowErr) {
         errors.push(`Row ${i + 2}: ${String(rowErr)}`);
+      }
+    }
+
+    res.json({ created, errors });
+  } catch (e) {
+    res.status(400).json({ error: String(e) });
+  }
+});
+
+// ── vCard (.vcf) import ──────────────────────────────────────────────────────
+// vCard properties are semantically named (FN, TEL, EMAIL, BDAY, PHOTO, …), so
+// there is no column-mapping step: the flow is preview → confirm → execute.
+
+/** Shape sent to the client for review. Photos are stripped (too big); hasPhoto suffices. */
+function cardToPreview(c: ParsedCard) {
+  return {
+    firstName: c.firstName,
+    lastName: c.lastName,
+    birthday: c.birthday,
+    notes: c.notes,
+    connectionTags: c.connectionTags,
+    contactMethods: c.contactMethods,
+    hasPhoto: c.photo != null,
+  };
+}
+
+// POST /api/import/vcf/preview — parse the file, return parsed cards + skipped reasons
+importRouter.post("/vcf/preview", upload.single("file"), (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: "No file uploaded" });
+
+    const { cards, errors } = parseVcf(req.file.buffer.toString("utf8"));
+    res.json({
+      total: cards.length,
+      contacts: cards.slice(0, 200).map(cardToPreview),
+      errors,
+    });
+  } catch (e) {
+    res.status(400).json({ error: String(e) });
+  }
+});
+
+// POST /api/import/vcf/execute — create all contacts from the uploaded file
+importRouter.post("/vcf/execute", upload.single("file"), (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: "No file uploaded" });
+
+    // Re-parse server-side — never trust client-side preview state
+    const { cards, errors } = parseVcf(req.file.buffer.toString("utf8"));
+
+    let created = 0;
+    for (const card of cards) {
+      try {
+        const contact = createContactFromCard(card);
+        finishImportedContact(contact);
+        created++;
+      } catch (e) {
+        errors.push(`Card ${created + errors.length + 1} (${card.firstName} ${card.lastName}): ${String(e)}`);
       }
     }
 
