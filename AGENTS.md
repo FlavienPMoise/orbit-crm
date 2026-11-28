@@ -16,7 +16,12 @@ Personal CRM (React + Vite frontend, Express backend, SQLite via Drizzle ORM). R
 - `server/` — Express backend
 - `shared/` — types shared between client and server
 - `script/` — utility scripts
+- `server/vcard.ts` — zero-dependency vCard parser (vCard 2.1/3.0/4.0: folding, QP soft breaks, escapes, typed multi-value TEL/EMAIL, base64 photos, X-SOCIALPROFILE)
 - `drizzle.config.ts` — Drizzle ORM config (SQLite)
+
+## Import
+- CSV/Excel uses `/api/import/preview` + `/execute` (column mapping via fuzzy matcher).
+- vCard uses `/api/import/vcf/preview` + `/execute` (no mapping step — properties are semantic). Both flows create the auto "Contact created" interaction and the recurring 6-month check-in reminder via shared helpers in `importRouter.ts`.
 
 ## Conventions
 - TypeScript throughout; keep shared types in `shared/`, not duplicated in client/server.

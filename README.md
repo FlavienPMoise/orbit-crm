@@ -11,7 +11,7 @@ A self-hosted personal CRM to keep track of friends, acquaintances, and contacts
 - **Dashboard** — see upcoming check-ins, overdue contacts, and recent activity at a glance
 - **Filter contacts** — filter by relationship type and/or industry
 - **Dark mode** — full dark/light mode support
-- **Bulk import** — mass import contacts from any CSV or Excel file
+- **Bulk import** — mass import contacts from any CSV or Excel file, or straight from an iOS / iCloud / Google Contacts vCard (.vcf) export (names, phones, emails, social profiles, birthdays, photos, note/company/title/address, category tags)
 
 
 ## Requirements
