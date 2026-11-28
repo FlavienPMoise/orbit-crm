@@ -138,7 +138,7 @@ export default function ContactDetail() {
     return (
       <div className="p-6 text-center">
         <p className="text-muted-foreground">Contact not found.</p>
-        <Button variant="link" onClick={() => navigate("/contacts")}>Back to contacts</Button>
+        <Button variant="ghost" onClick={() => navigate("/contacts")}>Back to contacts</Button>
       </div>
     );
   }
